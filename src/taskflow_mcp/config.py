@@ -29,6 +29,11 @@ class Settings(BaseSettings):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
 
+    @field_validator("oidc_allowed_tenant", mode="before")
+    @classmethod
+    def parse_optional_tenant(cls, value: str | None) -> str | None:
+        return value or None
+
 
 @lru_cache
 def get_settings() -> Settings:
