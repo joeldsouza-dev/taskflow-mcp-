@@ -4,16 +4,19 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from mcp.server import MCPServer
+from mcp.server.auth.settings import AuthSettings
+from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
+from taskflow_mcp.auth import JwtTokenVerifier
 from taskflow_mcp.config import Settings
 from taskflow_mcp.store import TaskStore
 from taskflow_mcp.tools import (
-    Principal,
     create_task,
+    current_principal,
     delete_task,
     get_task,
     list_tasks,
@@ -23,38 +26,44 @@ from taskflow_mcp.tools import (
 
 
 def build_mcp(settings: Settings, store: TaskStore) -> MCPServer:
-    server = MCPServer(name="taskflow")
-    principal = Principal(
-        "dev-user", "dev", frozenset({"tasks.read", "tasks.write", "tasks.admin"})
+    server = MCPServer(
+        name="taskflow",
+        token_verifier=JwtTokenVerifier(settings),
+        auth=AuthSettings(
+            issuer_url=AnyHttpUrl(settings.oidc_issuer),
+            resource_server_url=settings.mcp_public_url,
+            required_scopes=["tasks.read"],
+            validate_token_resource=True,
+        ),
     )
 
-    @server.tool(description="Show the authenticated caller and its granted scopes.")
+    @server.tool(name="whoami", description="Show the authenticated caller and its granted scopes.")
     async def whoami_tool() -> dict[str, object]:
-        return await whoami(principal)
+        return await whoami(current_principal())
 
     @server.tool(name="list_tasks", description="List tasks visible to the caller.")
     async def list_tasks_tool(
         status: str | None = None,
         limit: int = 20,
     ) -> list[dict[str, object]]:
-        tasks = await list_tasks(principal, store, status, limit)  # type: ignore[arg-type]
+        tasks = await list_tasks(current_principal(), store, status, limit)  # type: ignore[arg-type]
         return [task.model_dump() for task in tasks]
 
     @server.tool(name="get_task", description="Get a task by its numeric ID.")
     async def get_task_tool(task_id: int) -> dict[str, object]:
-        return (await get_task(principal, store, task_id)).model_dump()
+        return (await get_task(current_principal(), store, task_id)).model_dump()
 
     @server.tool(name="create_task", description="Create a task owned by the caller.")
     async def create_task_tool(title: str, description: str = "") -> dict[str, object]:
-        return (await create_task(principal, store, title, description)).model_dump()
+        return (await create_task(current_principal(), store, title, description)).model_dump()
 
     @server.tool(name="update_task_status", description="Change a task's status.")
     async def update_task_status_tool(task_id: int, status: str) -> dict[str, object]:
-        return (await update_task_status(principal, store, task_id, status)).model_dump()  # type: ignore[arg-type]
+        return (await update_task_status(current_principal(), store, task_id, status)).model_dump()  # type: ignore[arg-type]
 
     @server.tool(name="delete_task", description="Delete a task by its numeric ID.")
     async def delete_task_tool(task_id: int) -> dict[str, bool]:
-        return await delete_task(principal, store, task_id)
+        return await delete_task(current_principal(), store, task_id)
 
     return server
 

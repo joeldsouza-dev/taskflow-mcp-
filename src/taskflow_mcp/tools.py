@@ -16,8 +16,13 @@ class Principal:
 
 
 def current_principal() -> Principal:
-    # TEMPORARY: replaced in Phase 4
-    return Principal("dev-user", "dev", frozenset({"tasks.read", "tasks.write", "tasks.admin"}))
+    from mcp.server.auth.middleware.auth_context import get_access_token
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    token = get_access_token()
+    if token is None:
+        raise ToolError("unauthenticated")
+    return Principal(token.subject or "", token.client_id, frozenset(token.scopes))
 
 
 async def whoami(principal: Principal) -> dict[str, object]:
