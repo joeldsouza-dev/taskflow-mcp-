@@ -7,7 +7,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "mcp>=2.3,<3",
     "uvicorn[standard]>=0.34,<1",
-    "starlette>=0.46,<1",
+    "starlette>=0.46,<2",
     "pyjwt[crypto]>=2.10,<3",
     "pydantic>=2.11,<3",
     "pydantic-settings>=2.8,<3",
