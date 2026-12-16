@@ -1,4 +1,4 @@
-.PHONY: install lint fmt fmt-check typecheck test test-integration check up down logs token
+.PHONY: install lint fmt fmt-check typecheck test test-integration check up up-entra down logs token
 
 install:
 	uv sync --locked
@@ -25,6 +25,9 @@ check: lint fmt-check typecheck test
 
 up:
 	docker compose up -d --build --wait
+
+up-entra:
+	docker compose --env-file .env.entra -f docker-compose.yml -f docker-compose.entra.yml up -d --build --wait mcp jaeger
 
 down:
 	docker compose down -v

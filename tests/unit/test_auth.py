@@ -92,3 +92,39 @@ async def test_wrong_signing_key_is_rejected(
     other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     bad = _token(other)
     assert await verifier.verify_token(bad) is None
+
+
+async def test_non_rs256_and_unsigned_tokens_are_rejected(
+    verifier: JwtTokenVerifier, signing_key: rsa.RSAPrivateKey
+) -> None:
+    payload = {
+        "iss": "https://issuer.example/",
+        "aud": "taskflow-api",
+        "sub": "alice",
+        "iat": int(time.time()),
+        "exp": int(time.time()) + 300,
+    }
+    hmac_token = jwt.encode(
+        payload, b"public-key-bytes", algorithm="HS256", headers={"kid": "test-key"}
+    )
+    unsigned = jwt.encode(payload, key=None, algorithm=None, headers={"kid": "test-key"})
+    assert await verifier.verify_token(hmac_token) is None
+    assert await verifier.verify_token(unsigned) is None
+
+
+async def test_entra_v2_scopes_and_tenant_are_validated(
+    verifier: JwtTokenVerifier, signing_key: rsa.RSAPrivateKey
+) -> None:
+    verifier.settings.oidc_allowed_tenant = "tenant-a"
+    valid = _token(
+        signing_key,
+        tid="tenant-a",
+        scp="tasks.read tasks.write",
+        scope="",
+        roles=["tasks.admin"],
+    )
+    result = await verifier.verify_token(valid)
+    assert result is not None
+    assert result.scopes == ["tasks.admin", "tasks.read", "tasks.write"]
+    invalid = _token(signing_key, tid="tenant-b", scp="tasks.read")
+    assert await verifier.verify_token(invalid) is None

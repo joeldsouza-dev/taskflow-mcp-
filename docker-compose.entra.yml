@@ -1,0 +1,5 @@
+services:
+  mcp:
+    env_file:
+      - .env.entra
+    depends_on: !reset []
