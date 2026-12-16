@@ -1,0 +1,79 @@
+"""MCP server and Starlette application factory."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from mcp.server import MCPServer
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Mount, Route
+
+from taskflow_mcp.config import Settings
+from taskflow_mcp.store import TaskStore
+from taskflow_mcp.tools import (
+    Principal,
+    create_task,
+    delete_task,
+    get_task,
+    list_tasks,
+    update_task_status,
+    whoami,
+)
+
+
+def build_mcp(settings: Settings, store: TaskStore) -> MCPServer:
+    server = MCPServer(name="taskflow")
+    principal = Principal(
+        "dev-user", "dev", frozenset({"tasks.read", "tasks.write", "tasks.admin"})
+    )
+
+    @server.tool(description="Show the authenticated caller and its granted scopes.")
+    async def whoami_tool() -> dict[str, object]:
+        return await whoami(principal)
+
+    @server.tool(name="list_tasks", description="List tasks visible to the caller.")
+    async def list_tasks_tool(
+        status: str | None = None,
+        limit: int = 20,
+    ) -> list[dict[str, object]]:
+        tasks = await list_tasks(principal, store, status, limit)  # type: ignore[arg-type]
+        return [task.model_dump() for task in tasks]
+
+    @server.tool(name="get_task", description="Get a task by its numeric ID.")
+    async def get_task_tool(task_id: int) -> dict[str, object]:
+        return (await get_task(principal, store, task_id)).model_dump()
+
+    @server.tool(name="create_task", description="Create a task owned by the caller.")
+    async def create_task_tool(title: str, description: str = "") -> dict[str, object]:
+        return (await create_task(principal, store, title, description)).model_dump()
+
+    @server.tool(name="update_task_status", description="Change a task's status.")
+    async def update_task_status_tool(task_id: int, status: str) -> dict[str, object]:
+        return (await update_task_status(principal, store, task_id, status)).model_dump()  # type: ignore[arg-type]
+
+    @server.tool(name="delete_task", description="Delete a task by its numeric ID.")
+    async def delete_task_tool(task_id: int) -> dict[str, bool]:
+        return await delete_task(principal, store, task_id)
+
+    return server
+
+
+def build_app(settings: Settings) -> Starlette:
+    store = TaskStore(settings.database_path)
+    mcp = build_mcp(settings, store)
+    mcp_app = mcp.streamable_http_app(streamable_http_path="/mcp")
+
+    async def healthz(request: Request) -> JSONResponse:
+        return JSONResponse({"status": "ok"})
+
+    @asynccontextmanager
+    async def lifespan(app: Starlette) -> AsyncIterator[None]:
+        await store.init()
+        async with mcp.session_manager.run():
+            yield
+
+    return Starlette(
+        routes=[Route("/healthz", healthz), Mount("/", app=mcp_app)],
+        lifespan=lifespan,
+    )
