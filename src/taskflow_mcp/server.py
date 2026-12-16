@@ -13,6 +13,7 @@ from starlette.routing import Mount, Route
 
 from taskflow_mcp.auth import JwtTokenVerifier
 from taskflow_mcp.config import Settings
+from taskflow_mcp.policy import TOOL_SCOPES
 from taskflow_mcp.store import TaskStore
 from taskflow_mcp.tools import (
     create_task,
@@ -65,6 +66,9 @@ def build_mcp(settings: Settings, store: TaskStore) -> MCPServer:
     async def delete_task_tool(task_id: int) -> dict[str, bool]:
         return await delete_task(current_principal(), store, task_id)
 
+    actual_names = {tool.name for tool in server._tool_manager.list_tools()}
+    if actual_names != set(TOOL_SCOPES):
+        raise RuntimeError("registered MCP tools do not match the authorization policy")
     return server
 
 
