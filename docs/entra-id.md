@@ -1,6 +1,6 @@
 # Microsoft Entra ID
 
-The server accepts Entra ID v2 access tokens by changing environment values. Create an API app registration, set requested access token version to 2, expose `tasks.read`, `tasks.write`, and `tasks.admin` scopes, and register a public test client with delegated permissions and device-code flow enabled.
+The server accepts Entra ID v2 access tokens by changing environment values. Create an API app registration, set requested access token version to 2, expose `tasks.read`, `tasks.write`, and `tasks.admin` scopes, and register a public test client with delegated permissions and device-code flow enabled. Local Keycloak runs at `http://localhost:8081`.
 
 | Variable | Value |
 | --- | --- |

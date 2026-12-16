@@ -9,7 +9,7 @@ import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-OIDC_ENDPOINT = "http://localhost:8080/realms/taskflow/protocol/openid-connect/token"
+OIDC_ENDPOINT = "http://localhost:8081/realms/taskflow/protocol/openid-connect/token"
 MCP_URL = "http://localhost:8000/mcp"
 
 
@@ -36,6 +36,11 @@ async def call(client_id: str, name: str, arguments: dict[str, object] | None = 
                 return await session.call_tool(name, arguments or {})
 
 
+def result_data(response):  # type: ignore[no-untyped-def]
+    payload = response.structured_content
+    return payload.get("result", payload)
+
+
 @pytest.mark.integration
 async def test_taskflow_access_control() -> None:
     async with httpx2.AsyncClient() as anonymous:
@@ -43,21 +48,21 @@ async def test_taskflow_access_control() -> None:
         assert unauthenticated.status_code == 401
         assert "resource_metadata=" in unauthenticated.headers["www-authenticate"]
     reader_tools = await call("taskflow-reader", "list_tasks")
-    assert not reader_tools.isError
-    assert (await call("taskflow-reader", "create_task", {"title": "blocked"})).isError
+    assert not reader_tools.is_error
+    assert (await call("taskflow-reader", "create_task", {"title": "blocked"})).is_error
 
     created = await call("taskflow-writer", "create_task", {"title": "owned by writer"})
-    task = json.loads(created.content[0].text)
+    task = result_data(created)
     task_id = task["id"]
     assert not (
         await call("taskflow-writer", "update_task_status", {"task_id": task_id, "status": "doing"})
-    ).isError
-    assert (await call("taskflow-writer", "delete_task", {"task_id": task_id})).isError
-    assert (await call("taskflow-writer2", "get_task", {"task_id": task_id})).content[
-        0
-    ].text == "task not found"
+    ).is_error
+    assert (await call("taskflow-writer", "delete_task", {"task_id": task_id})).is_error
+    hidden = await call("taskflow-writer2", "get_task", {"task_id": task_id})
+    assert hidden.is_error
+    assert hidden.content[0].text.endswith("task not found")
     listed = await call("taskflow-writer2", "list_tasks")
-    assert str(task_id) not in listed.content[0].text
-    assert not (await call("taskflow-admin", "delete_task", {"task_id": task_id})).isError
+    assert all(item["id"] != task_id for item in result_data(listed))
+    assert not (await call("taskflow-admin", "delete_task", {"task_id": task_id})).is_error
     identity = await call("taskflow-reader", "whoami")
-    assert json.loads(identity.content[0].text)["client_id"] == "taskflow-reader"
+    assert result_data(identity)["client_id"] == "taskflow-reader"

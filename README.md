@@ -15,7 +15,7 @@ make up
 make token CLIENT=taskflow-writer
 ```
 
-Open MCP Inspector, select Streamable HTTP, and connect to `http://localhost:8000/mcp`. For OAuth login, use client ID `mcp-inspector`, scopes `tasks.read tasks.write`, and the Keycloak account `alice` / `alice`.
+Open MCP Inspector, select Streamable HTTP, and connect to `http://localhost:8000/mcp`. For OAuth login, use client ID `mcp-inspector`, scopes `tasks.read tasks.write`, and the Keycloak account `alice` / `alice`. The local Keycloak issuer is `http://localhost:8081/realms/taskflow`.
 
 ## Tools
 
