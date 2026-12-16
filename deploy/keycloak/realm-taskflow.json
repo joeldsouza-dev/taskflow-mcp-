@@ -1,0 +1,25 @@
+{
+  "realm": "taskflow",
+  "enabled": true,
+  "accessTokenLifespan": 300,
+  "clientScopes": [
+    {"name":"basic","protocol":"openid-connect","attributes":{"include.in.token.scope":"true"},"protocolMappers":[{"name":"subject","protocol":"openid-connect","protocolMapper":"oidc-sub-mapper","config":{"access.token.claim":"true","id.token.claim":"true","introspection.token.claim":"true"}}]},
+    {"name":"profile","protocol":"openid-connect","attributes":{}},
+    {"name":"email","protocol":"openid-connect","attributes":{}},
+    {"name":"tasks.read","protocol":"openid-connect","attributes":{"include.in.token.scope":"true"}},
+    {"name":"tasks.write","protocol":"openid-connect","attributes":{"include.in.token.scope":"true"}},
+    {"name":"tasks.admin","protocol":"openid-connect","attributes":{"include.in.token.scope":"true"}},
+    {"name":"taskflow-audience","protocol":"openid-connect","protocolMappers":[{"name":"taskflow audience","protocol":"openid-connect","protocolMapper":"oidc-audience-mapper","config":{"included.custom.audience":"http://localhost:8000/mcp","access.token.claim":"true","id.token.claim":"false"}}]}
+  ],
+  "clients": [
+    {"clientId":"taskflow-reader","enabled":true,"publicClient":false,"secret":"taskflow-reader-secret","serviceAccountsEnabled":true,"standardFlowEnabled":false,"directAccessGrantsEnabled":false,"defaultClientScopes":["basic","taskflow-audience","tasks.read"]},
+    {"clientId":"taskflow-writer","enabled":true,"publicClient":false,"secret":"taskflow-writer-secret","serviceAccountsEnabled":true,"standardFlowEnabled":false,"directAccessGrantsEnabled":false,"defaultClientScopes":["basic","taskflow-audience","tasks.read","tasks.write"]},
+    {"clientId":"taskflow-writer2","enabled":true,"publicClient":false,"secret":"taskflow-writer2-secret","serviceAccountsEnabled":true,"standardFlowEnabled":false,"directAccessGrantsEnabled":false,"defaultClientScopes":["basic","taskflow-audience","tasks.read","tasks.write"]},
+    {"clientId":"taskflow-admin","enabled":true,"publicClient":false,"secret":"taskflow-admin-secret","serviceAccountsEnabled":true,"standardFlowEnabled":false,"directAccessGrantsEnabled":false,"defaultClientScopes":["basic","taskflow-audience","tasks.read","tasks.write","tasks.admin"]},
+    {"clientId":"mcp-inspector","enabled":true,"publicClient":true,"standardFlowEnabled":true,"directAccessGrantsEnabled":false,"attributes":{"pkce.code.challenge.method":"S256"},"redirectUris":["http://localhost:6274/oauth/callback","http://localhost:6274/oauth/callback/debug"],"webOrigins":["http://localhost:6274"],"defaultClientScopes":["basic","profile","email","taskflow-audience","tasks.read","tasks.write"]}
+  ],
+  "users": [
+    {"username":"alice","enabled":true,"emailVerified":true,"credentials":[{"type":"password","value":"alice","temporary":false}]},
+    {"username":"bob","enabled":true,"emailVerified":true,"credentials":[{"type":"password","value":"bob","temporary":false}]}
+  ]
+}
