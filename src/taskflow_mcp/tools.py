@@ -1,12 +1,18 @@
 """Task tool business operations exposed through MCP."""
 
+import inspect
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import wraps
+from time import perf_counter
 from typing import Annotated, ParamSpec, TypeVar
 
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind, StatusCode
+from opentelemetry.trace import Status as SpanStatus
 from pydantic import Field
 
+from taskflow_mcp.observability import audit
 from taskflow_mcp.policy import is_admin, require_scope, visible
 from taskflow_mcp.store import Status, Task, TaskStore
 
@@ -18,8 +24,51 @@ def secured_tool(name: str) -> Callable[[Callable[P, Awaitable[R]]], Callable[P,
     def decorate(function: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
         @wraps(function)
         async def wrapper(principal: Principal, *args: object, **kwargs: object) -> object:
-            require_scope(principal, name)
-            return await function(principal, *args, **kwargs)  # type: ignore[arg-type]
+            started = perf_counter()
+            outcome = "success"
+            error_type: str | None = None
+            bound = inspect.signature(function).bind_partial(principal, *args, **kwargs)
+            arg_names = sorted(key for key in bound.arguments if key not in {"principal", "store"})
+            task_value = bound.arguments.get("task_id")
+            tracer = trace.get_tracer("taskflow_mcp.tools")
+            with tracer.start_as_current_span(f"tools/call {name}", kind=SpanKind.INTERNAL) as span:
+                span.set_attribute("mcp.method.name", "tools/call")
+                span.set_attribute("gen_ai.tool.name", name)
+                span.set_attribute("taskflow.client_id", principal.client_id)
+                if isinstance(task_value, int):
+                    span.set_attribute("taskflow.task_id", task_value)
+                try:
+                    require_scope(principal, name)
+                    result = await function(principal, *args, **kwargs)  # type: ignore[arg-type]
+                    return result
+                except Exception as exc:
+                    from mcp.server.mcpserver.exceptions import ToolError
+
+                    message = str(exc)
+                    if isinstance(exc, ToolError) and message.startswith("forbidden"):
+                        outcome = "denied"
+                        raise
+                    if isinstance(exc, ToolError) and message == "task not found":
+                        outcome = "not_found"
+                        raise
+                    outcome = "error"
+                    error_type = type(exc).__name__
+                    span.record_exception(exc)
+                    span.set_status(SpanStatus(StatusCode.ERROR))
+                    raise ToolError("internal error") from exc
+                finally:
+                    span.set_attribute("taskflow.outcome", outcome)
+                    audit(
+                        tool=name,
+                        outcome=outcome,
+                        subject=principal.subject,
+                        client_id=principal.client_id,
+                        scopes=sorted(principal.scopes),
+                        duration_ms=round((perf_counter() - started) * 1000, 1),
+                        arg_names=arg_names,
+                        task_id=task_value if isinstance(task_value, int) else None,
+                        exception_type=error_type,
+                    )
 
         return wrapper  # type: ignore[return-value]
 
