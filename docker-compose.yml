@@ -22,3 +22,34 @@ services:
     ports:
       - "16686:16686"
       - "4318:4318"
+  mcp:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - taskflow-data:/data
+    environment:
+      MCP_PUBLIC_URL: http://localhost:8000/mcp
+      OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8080/realms/taskflow}
+      OIDC_JWKS_URL: ${OIDC_JWKS_URL:-http://keycloak:8080/realms/taskflow/protocol/openid-connect/certs}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-http://localhost:8000/mcp}
+      OIDC_ALLOWED_TENANT: ${OIDC_ALLOWED_TENANT:-}
+      DATABASE_PATH: /data/taskflow.db
+      LOG_LEVEL: INFO
+      OTEL_SERVICE_NAME: taskflow-mcp
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+    depends_on:
+      keycloak:
+        condition: service_healthy
+      jaeger:
+        condition: service_started
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  taskflow-data:
