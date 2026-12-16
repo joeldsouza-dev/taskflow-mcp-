@@ -8,6 +8,7 @@ import structlog
 from jwt import PyJWKClient
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.provider import TokenVerifier as TokenVerifierProtocol
+from opentelemetry import trace
 
 from taskflow_mcp.config import Settings
 
@@ -23,6 +24,16 @@ class JwtTokenVerifier(TokenVerifierProtocol):
         )
 
     async def verify_token(self, token: str) -> AccessToken | None:
+        with trace.get_tracer("taskflow_mcp.auth").start_as_current_span(
+            "auth.verify_token"
+        ) as span:
+            result = await self._verify_token(token)
+            span.set_attribute("auth.outcome", "accepted" if result is not None else "rejected")
+            if result is None:
+                span.set_attribute("auth.reject_reason", "invalid_token")
+            return result
+
+    async def _verify_token(self, token: str) -> AccessToken | None:
         reason = "malformed"
         try:
             key = await asyncio.to_thread(self.jwks.get_signing_key_from_jwt, token)

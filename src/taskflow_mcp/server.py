@@ -5,8 +5,11 @@ from contextlib import asynccontextmanager
 
 from mcp.server import MCPServer
 from mcp.server.auth.settings import AuthSettings
+from opentelemetry.instrumentation.asgi import OpenTelemetryMiddleware
+from opentelemetry.sdk.trace import TracerProvider
 from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
@@ -72,7 +75,7 @@ def build_mcp(settings: Settings, store: TaskStore) -> MCPServer:
     return server
 
 
-def build_app(settings: Settings) -> Starlette:
+def build_app(settings: Settings, tracer_provider: TracerProvider | None = None) -> Starlette:
     store = TaskStore(settings.database_path)
     mcp = build_mcp(settings, store)
     mcp_app = mcp.streamable_http_app(streamable_http_path="/mcp")
@@ -84,9 +87,14 @@ def build_app(settings: Settings) -> Starlette:
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
         await store.init()
         async with mcp.session_manager.run():
-            yield
+            try:
+                yield
+            finally:
+                if tracer_provider is not None:
+                    tracer_provider.shutdown()
 
     return Starlette(
         routes=[Route("/healthz", healthz), Mount("/", app=mcp_app)],
+        middleware=[Middleware(OpenTelemetryMiddleware, excluded_urls="healthz")],
         lifespan=lifespan,
     )

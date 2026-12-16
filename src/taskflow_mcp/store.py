@@ -3,13 +3,16 @@
 import asyncio
 import sqlite3
 from builtins import list as List
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal, TypeVar
 
+from opentelemetry import trace
 from pydantic import BaseModel, ConfigDict
 
 Status = Literal["todo", "doing", "done"]
+T = TypeVar("T")
 
 
 class Task(BaseModel):
@@ -34,6 +37,14 @@ class TaskStore:
         connection.row_factory = sqlite3.Row
         return connection
 
+    async def _spanned(self, operation: str, function: Callable[..., T], *args: Any) -> T:
+        with trace.get_tracer("taskflow_mcp.store").start_as_current_span(
+            f"sqlite {operation}"
+        ) as span:
+            span.set_attribute("db.system.name", "sqlite")
+            span.set_attribute("db.operation.name", operation)
+            return await asyncio.to_thread(function, *args)
+
     @staticmethod
     def _now() -> str:
         return datetime.now(UTC).isoformat()
@@ -43,7 +54,7 @@ class TaskStore:
         return Task.model_validate(dict(row)) if row is not None else None
 
     async def init(self) -> None:
-        await asyncio.to_thread(self._init)
+        await self._spanned("CREATE", self._init)
 
     def _init(self) -> None:
         with self._connect() as connection:
@@ -62,7 +73,7 @@ class TaskStore:
             connection.execute("CREATE INDEX IF NOT EXISTS ix_tasks_owner ON tasks(owner_sub)")
 
     async def create(self, title: str, description: str, owner_sub: str) -> Task:
-        return await asyncio.to_thread(self._create, title, description, owner_sub)
+        return await self._spanned("INSERT", self._create, title, description, owner_sub)
 
     def _create(self, title: str, description: str, owner_sub: str) -> Task:
         now = self._now()
@@ -81,7 +92,7 @@ class TaskStore:
         return task
 
     async def get(self, task_id: int) -> Task | None:
-        return await asyncio.to_thread(self._get, task_id)
+        return await self._spanned("SELECT", self._get, task_id)
 
     def _get(self, task_id: int) -> Task | None:
         with self._connect() as connection:
@@ -89,7 +100,7 @@ class TaskStore:
         return self._task(row)
 
     async def list(self, owner_sub: str | None, status: Status | None, limit: int) -> List[Task]:
-        return await asyncio.to_thread(self._list, owner_sub, status, limit)
+        return await self._spanned("SELECT", self._list, owner_sub, status, limit)
 
     def _list(self, owner_sub: str | None, status: Status | None, limit: int) -> List[Task]:
         with self._connect() as connection:
@@ -101,7 +112,7 @@ class TaskStore:
         return [Task.model_validate(dict(row)) for row in rows]
 
     async def update_status(self, task_id: int, status: Status) -> Task | None:
-        return await asyncio.to_thread(self._update_status, task_id, status)
+        return await self._spanned("UPDATE", self._update_status, task_id, status)
 
     def _update_status(self, task_id: int, status: Status) -> Task | None:
         with self._connect() as connection:
@@ -113,7 +124,7 @@ class TaskStore:
         return self._task(row)
 
     async def delete(self, task_id: int) -> bool:
-        return await asyncio.to_thread(self._delete, task_id)
+        return await self._spanned("DELETE", self._delete, task_id)
 
     def _delete(self, task_id: int) -> bool:
         with self._connect() as connection:
