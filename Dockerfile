@@ -7,7 +7,12 @@ COPY src/ ./src/
 RUN uv sync --locked --no-dev --no-editable
 
 FROM python:3.12-slim-trixie
-RUN useradd --uid 10001 --create-home app && mkdir /data && chown app:app /data
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --create-home app \
+    && mkdir /data \
+    && chown app:app /data
 WORKDIR /app
 COPY --from=build --chown=app:app /app/.venv /app/.venv
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
